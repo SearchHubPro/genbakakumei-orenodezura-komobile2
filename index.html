@@ -113,9 +113,13 @@
                     <div style="flex:1;"><label>ガソリン</label><input type="number" id="expGas" placeholder="例: 1000" style="margin-bottom:0;"></div>
                     <div style="flex:1;"><label>高速</label><input type="number" id="expHigh" placeholder="例: 800" style="margin-bottom:0;"></div>
                 </div>
-                <div style="display:flex; gap:10px; margin-bottom:20px;">
+                <div style="display:flex; gap:10px; margin-bottom:10px;">
                     <div style="flex:1;"><label>駐車場</label><input type="number" id="expPark" placeholder="例: 500" style="margin-bottom:0;"></div>
                     <div style="flex:1;"><label>雑費</label><input type="number" id="expMisc" placeholder="例: 300" style="margin-bottom:0;"></div>
+                </div>
+                <div style="margin-bottom:20px;">
+                    <label>材料代（税抜）</label><input type="number" id="expMaterial" placeholder="例: 5000" style="margin-bottom:0;">
+                    <p style="font-size:12px; color:#666; margin:4px 0 0;">※材料代は、予想給与の計算には入りません。</p>
                 </div>
             </div>
 
@@ -422,6 +426,7 @@
         document.getElementById('expHigh').value = '';
         document.getElementById('expPark').value = '';
         document.getElementById('expMisc').value = '';
+        document.getElementById('expMaterial').value = '';
         document.getElementById('halfDayCheck').checked = false;
     }
 
@@ -449,6 +454,7 @@
                 document.getElementById('expHigh').value = record.highway || 0;
                 document.getElementById('expPark').value = record.parking || 0;
                 document.getElementById('expMisc').value = record.misc || 0;
+                document.getElementById('expMaterial').value = record.material || 0;
                 // 上書き時に重複して半分になるのを防ぐため、半日チェックは外す
                 document.getElementById('halfDayCheck').checked = false;
             } else {
@@ -474,9 +480,9 @@
         let finalHeadcount = readNumber('headcount', 1);
         if (finalHeadcount === null || finalHeadcount < 0) return alert('人数を正しく入力してください');
 
-        const expenseIds = ['expGas', 'expHigh', 'expPark', 'expMisc'];
+        const expenseIds = ['expGas', 'expHigh', 'expPark', 'expMisc', 'expMaterial'];
         const expenses = expenseIds.map(id => readNumber(id, 0));
-        if (expenses.some(v => v === null || v < 0)) return alert('経費は0以上の数字で入力してください');
+        if (expenses.some(v => v === null || v < 0)) return alert('経費・材料代は0以上の数字で入力してください');
 
         const isHalfDay = document.getElementById('halfDayCheck').checked;
         if (isHalfDay) {
@@ -500,7 +506,8 @@
                 p_gasoline: Math.round(expenses[0]),
                 p_highway: Math.round(expenses[1]),
                 p_parking: Math.round(expenses[2]),
-                p_misc: Math.round(expenses[3])
+                p_misc: Math.round(expenses[3]),
+                p_material: Math.round(expenses[4])
             });
 
             alert(result === 'updated' ? '正常に記録（上書き）しました！' : '正常に記録しました！');
@@ -592,7 +599,7 @@
         const [, m, d] = ds.split('-').map(Number);
         const lines = recs.map(r => {
             const hc = (r.headcount === null || r.headcount === undefined) ? 1 : Number(r.headcount);
-            const parts = [['ガソリン', r.gasoline], ['高速', r.highway], ['駐車場', r.parking], ['雑費', r.misc]]
+            const parts = [['ガソリン', r.gasoline], ['高速', r.highway], ['駐車場', r.parking], ['雑費', r.misc], ['材料代', r.material]]
                 .filter(([, v]) => Number(v) > 0).map(([k, v]) => `${k} ¥${Number(v).toLocaleString()}`);
             return `🏢 <b>${esc(r.site_name)}</b>　${hc === 0 ? '経費のみ' : hc + '人工'}${parts.length ? `<br><span style="color:#059669;">💰 ${parts.join(' / ')}</span>` : ''}`;
         });
