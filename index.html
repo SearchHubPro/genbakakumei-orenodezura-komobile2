@@ -119,7 +119,7 @@
                 </div>
                 <div style="margin-bottom:20px;">
                     <label>材料代（税抜）</label><input type="number" id="expMaterial" placeholder="例: 5000" style="margin-bottom:0;">
-                    <p style="font-size:12px; color:#666; margin:4px 0 0;">※材料代は、予想給与の計算には入りません。</p>
+                    <p style="font-size:12px; color:#666; margin:4px 0 0;">※立て替えた材料代。消費税を足した額が、予想給与に入ります。</p>
                 </div>
             </div>
 
@@ -599,12 +599,15 @@
         const [, m, d] = ds.split('-').map(Number);
         const lines = recs.map(r => {
             const hc = (r.headcount === null || r.headcount === undefined) ? 1 : Number(r.headcount);
-            const parts = [['ガソリン', r.gasoline], ['高速', r.highway], ['駐車場', r.parking], ['雑費', r.misc], ['材料代', r.material]]
+            const parts = [['ガソリン', r.gasoline], ['高速', r.highway], ['駐車場', r.parking], ['雑費', r.misc], ['材料代(税抜)', r.material]]
                 .filter(([, v]) => Number(v) > 0).map(([k, v]) => `${k} ¥${Number(v).toLocaleString()}`);
             return `🏢 <b>${esc(r.site_name)}</b>　${hc === 0 ? '経費のみ' : hc + '人工'}${parts.length ? `<br><span style="color:#059669;">💰 ${parts.join(' / ')}</span>` : ''}`;
         });
         document.getElementById('wcalDetail_' + ci).innerHTML = `<div style="font-weight:bold; margin-bottom:2px;">${m}月${d}日</div>${lines.join('<hr style="border:0; border-top:1px dashed #cfe0fb; margin:4px 0;">')}`;
     });
+
+    // 材料代は税抜きで入れてもらい、立て替えた本人に返す額・合計には消費税10%を足す（請求書で請求する額とそろえる）
+    function materialPaid(r) { const m = Number(r && r.material) || 0; return m + Math.floor(m * 0.1); }
 
     async function fetchCalendar(btn) {
         if (companies.length === 0) return alert('会社が登録されていません');
@@ -648,7 +651,7 @@
                     const endStr = endPeriod ? fmtDate(endPeriod) : null;
 
                     // 1行ごとに親方画面と同じ計算をする（単価：出面の単価→マスター単価→既定値、税は行ごとに切り捨て）
-                    const emptySum = () => ({ days: 0, wageTotal: 0, tax: 0, expenses: 0 });
+                    const emptySum = () => ({ days: 0, wageTotal: 0, tax: 0, expenses: 0, material: 0 });
                     const std = emptySum(), cls = emptySum();
                     const addRow = (sum, r) => {
                         const hc = (r.headcount === null || r.headcount === undefined) ? 1 : Number(r.headcount);
@@ -660,6 +663,7 @@
                         sum.wageTotal += base + tax;
                         sum.tax += tax;
                         sum.expenses += exp;
+                        sum.material += materialPaid(r);
                     };
 
                     (Array.isArray(attRecords) ? attRecords : []).forEach(r => {
@@ -675,9 +679,9 @@
                     const unitText = `@${(masterWage || DEFAULT_WAGE).toLocaleString()}`;
                     const block = (sum) => `
                                 合計人工: <b>${sum.days}</b> 人<br>
-                                予想給与: <span class="wage-highlight" style="COLOR_PLACEHOLDER">¥${(sum.wageTotal + sum.expenses).toLocaleString()}</span>
+                                予想給与: <span class="wage-highlight" style="COLOR_PLACEHOLDER">¥${(sum.wageTotal + sum.expenses + sum.material).toLocaleString()}</span>
                                 <div style="font-size:11px; color:#718096; margin-top:2px;">
-                                    (${unitText} ${isTaxExc ? `/ 消費税: ¥${sum.tax.toLocaleString()}` : ''} ${sum.expenses > 0 ? `<br><span style="color:#059669;">💰 経費合計: ¥${sum.expenses.toLocaleString()}</span>` : ''})
+                                    (${unitText} ${isTaxExc ? `/ 消費税: ¥${sum.tax.toLocaleString()}` : ''} ${sum.expenses > 0 ? `<br><span style="color:#059669;">💰 経費合計: ¥${sum.expenses.toLocaleString()}</span>` : ''}${sum.material > 0 ? `<br><span style="color:#059669;">🧱 材料代: ¥${sum.material.toLocaleString()}（税込）</span>` : ''})
                                 </div>`;
 
                     detailsHtml += `
@@ -744,5 +748,40 @@
         if (window.visualViewport) window.visualViewport.addEventListener('resize', relayout);
     })();
 </script>
+<!-- ===================== 古い画面の自動読み直し（fresh）ここから ===================== -->
+<script>
+// 公開ページは10分ほど端末に残るので、開いたとき・しばらくして戻ったときに新しい版が出ていないか確かめ、古ければ1回だけ読み直す。
+// 入力を始めたあと・窓を開いているときは読み直さない。ログインの情報には触らない。
+(function () {
+  if (!/^https?:$/.test(location.protocol)) return;
+  var KEY = 'oreno_fresh_' + location.pathname, mine = Date.parse(document.lastModified), touched = false, busy = false, leftAt = 0;
+  ['input', 'change'].forEach(function (t) { document.addEventListener(t, function (ev) { if (ev.isTrusted) touched = true; }, true); });
+  function working() {
+    if (touched) return true;
+    var a = document.activeElement; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+    return Array.prototype.some.call(document.querySelectorAll('.modal, #inv'), function (m) { return getComputedStyle(m).display !== 'none'; });
+  }
+  async function check() {
+    if (busy || !mine || working()) return;
+    busy = true;
+    try {
+      var res = await fetch(location.pathname + '?fresh=' + Date.now(), { method: 'HEAD', cache: 'no-store' });
+      var lm = res.ok && res.headers.get('last-modified'), t = lm ? Date.parse(lm) : 0;
+      if (t && t > mine + 1000 && !working() && sessionStorage.getItem(KEY) !== lm) {
+        sessionStorage.setItem(KEY, lm);                                   // 同じ版では2回読み直さない
+        await fetch(location.href.split('#')[0], { cache: 'reload' });     // 端末に残っている古い画面を入れ替える
+        if (!working()) location.reload();
+      }
+    } catch (e) { /* 圏外など。今の画面のまま使える */ }
+    busy = false;
+  }
+  check();
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') { leftAt = Date.now(); return; }
+    if (leftAt && Date.now() - leftAt > 60000) check();
+  });
+})();
+</script>
+<!-- ===================== 古い画面の自動読み直し（fresh）ここまで ===================== -->
 </body>
 </html>
